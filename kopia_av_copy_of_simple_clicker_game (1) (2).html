@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Monkey Clicker</title>
+<style>
+  body { font-family: sans-serif; text-align: center; color: white; transition: background 0.5s; }
+  button { margin: 4px; padding: 8px 12px; border-radius: 8px; border: none; cursor: pointer; }
+  .shop { border:1px solid #fff3; margin:10px; padding:10px; border-radius:12px; }
+</style>
+</head>
+<body>
+
+<h1>🐵 MONKEY CLICKER</h1>
+<div id="bigMonkey" style="font-size:120px;">🐵</div>
+<div id="monkeyArmy"></div>
+
+<h2>Bananas: <span id="score">0</span></h2>
+<h3>Gold: <span id="gold">0</span></h3>
+<h3>Per Sec: <span id="bps">0</span></h3>
+<h3>Per Click: <span id="bpc">1</span></h3>
+<div style="width:300px;margin:10px auto;border:1px solid white;">
+  <div id="powerBar" style="height:20px;width:0%;background:lime;"></div>
+</div>
+
+<button id="clickBtn">🍌 Click</button>
+<button id="rebirthBtn">🔄 Rebirth (100M)</button>
+<button id="resetBtn">🗑️ Reset</button>
+<button id="musicBtn">🔊 Music</button>
+
+<div class="shop"><h3>🍌 Shop</h3><div id="upgrades"></div></div>
+<div class="shop"><h3>⭐ Rebirth Shop</h3><div id="rebirthUpgrades"></div></div>
+
+<div class="shop">
+<h3>🎮 Minigame</h3>
+<div id="miniStatus">Unlocks in: 3:00</div>
+<button id="miniBtn" disabled>Play (20s)</button>
+<div id="miniGame" style="display:none;">
+  <div id="miniTimer">20</div>
+  <button id="miniClick">🐵</button>
+</div>
+</div>
+
+<h2 id="end" style="display:none;">💎 YOU WON! 💎</h2>
+
+<audio id="bgMusic" loop>
+<source src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+let score=0,gold=0,clickValue=1,autoClick=0,rebirthCount=0;
+let power=0;
+let multiplier=1;
+let miniCooldown=180,miniActive=false,miniScore=0;
+let lastTime=Date.now();
+
+const el=id=>document.getElementById(id);
+const scoreEl=el("score"),goldEl=el("gold"),bpsEl=el("bps"),bpcEl=el("bpc");
+
+let upgrades=[
+{name:"Finger Monkey",cost:200,fn:()=>clickValue+=2},
+{name:"Worker Monkey",cost:800,fn:()=>autoClick+=2},
+{name:"Strong Gorilla",cost:2500,fn:()=>clickValue+=5},
+{name:"Farmer Monkey",cost:6000,fn:()=>autoClick+=5},
+{name:"Mega Gorilla",cost:15000,fn:()=>clickValue+=10},
+{name:"Factory Monkey",cost:40000,fn:()=>autoClick+=15},
+{name:"Rocket Monkey",cost:100000,fn:()=>clickValue*=2},
+{name:"Elite Farmer",cost:250000,fn:()=>autoClick+=40},
+{name:"Banana Emperor",cost:1000000,fn:()=>autoClick+=100},
+{name:"Cyber Monkey",cost:3000000,fn:()=>clickValue+=50},
+{name:"Nano Monkey",cost:8000000,fn:()=>autoClick+=150},
+{name:"Quantum Ape",cost:20000000,fn:()=>clickValue*=3},
+{name:"Dark Gorilla",cost:50000000,fn:()=>autoClick+=400},
+{name:"Void Monkey",cost:120000000,fn:()=>clickValue+=200},
+{name:"Galaxy King",cost:300000000,fn:()=>autoClick+=1000},
+{name:"Time Monkey",cost:800000000,fn:()=>clickValue*=5},
+{name:"Infinity Ape",cost:2000000000,fn:()=>autoClick+=3000},
+{name:"Reality Monkey",cost:5000000000,fn:()=>clickValue+=1000},
+{name:"Omni Monkey",cost:10000000000,fn:()=>autoClick+=10000}
+];
+
+upgrades.forEach(u=>u.cost=Math.floor(u.cost*0.4));
+
+let rebirthUpgrades=[];
+const rebirthNames=[
+"Tiny Monkey","Quick Monkey","Smart Monkey","Builder Monkey","Strong Ape",
+"Fast Ape","Golden Monkey","Wise Ape","Alpha Monkey","Mega Ape",
+"Ultra Monkey","Banana Lord","Jungle King","Storm Ape","Shadow Monkey",
+"Galaxy Ape","Cosmic Monkey","Infinity Ape","God Ape","Final Monkey"
+];
+
+for(let i=1;i<=20;i++){
+  rebirthUpgrades.push({
+    name:rebirthNames[i-1],
+    cost:Math.floor(i*10),
+    bought:false,
+    fn:()=>{clickValue+=i;autoClick+=i*2;}
+  });
+}
+
+function renderUpgrades(){
+  let d=el("upgrades"); d.innerHTML="";
+  upgrades.forEach(u=>{
+    let b=document.createElement("button");
+    b.textContent=`${u.name} (${u.cost}🍌)`;
+    b.onclick=()=>{
+      if(score>=u.cost){
+        score-=u.cost;
+        u.fn();
+        u.cost=Math.floor(u.cost*1.35);
+        update();
+      }
+    };
+    d.appendChild(b);
+  });
+}
+
+function renderRebirth(){
+  let d=el("rebirthUpgrades"); d.innerHTML="";
+  rebirthUpgrades.forEach(u=>{
+    let b=document.createElement("button");
+    b.textContent=`${u.name} (${u.cost}⭐)`;
+    b.disabled=u.bought;
+    b.onclick=()=>{
+      if(gold>=u.cost && !u.bought){
+        gold-=u.cost;
+        u.bought=true;
+        u.fn();
+        update();
+      }
+    };
+    d.appendChild(b);
+  });
+}
+
+function updateMonkeys(){
+  let a=el("monkeyArmy"); a.innerHTML="";
+  for(let i=0;i<Math.min(rebirthCount,10);i++){
+    let m=document.createElement("span");
+    m.textContent="🐵";
+    m.style.fontSize="30px";
+    a.appendChild(m);
+  }
+}
+
+function updateBigMonkey(){
+  const bm = el("bigMonkey");
+  const size = 120 + (rebirthCount * 20);
+  bm.style.fontSize = size + "px";
+  bm.style.transform = `scale(${1 + (rebirthCount*0.02)})`;
+}
+
+function updateBg(){
+  let colors=["#062","#064","#046","#260","#420","#024","#111","#224","#440","#000"];
+  document.body.style.background=`linear-gradient(${colors[Math.min(rebirthCount,9)]}, #000)`;
+}
+
+el("clickBtn").onclick=()=>{
+  power+=10;
+  if(power>=100){
+    power=100;
+    multiplier=2;
+  }
+  score+=clickValue*multiplier;
+  update();
+};
+
+setInterval(()=>{
+  // decay power bar
+  if(power>0){
+    power-=5;
+    if(power<0) power=0;
+  }
+  multiplier = power>=100 ? 2 : 1;
+
+  let now=Date.now();
+  let diff=(now-lastTime)/1000;
+  lastTime=now;
+  let bonus=Math.min(rebirthCount,10)*5;
+  score+=(autoClick+bonus)*diff;
+  update();
+},1000);
+
+el("rebirthBtn").onclick=()=>{
+  if(score>=1e8){
+    gold+=Math.floor(score/1e7);
+    score=0;
+    clickValue=1;
+    autoClick=0;
+    rebirthCount++;
+    update();
+  }
+};
+
+setInterval(()=>{
+  if(!miniActive){
+    miniCooldown--;
+    el("miniStatus").textContent="Unlocks in: "+Math.floor(miniCooldown/60)+":"+String(miniCooldown%60).padStart(2,'0');
+    if(miniCooldown<=0){
+      el("miniBtn").disabled=false;
+      el("miniStatus").textContent="Ready!";
+    }
+  }
+},1000);
+
+el("miniBtn").onclick=()=>{
+  miniActive=true;
+  miniScore=0;
+  el("miniGame").style.display="block";
+  el("miniBtn").disabled=true;
+  let t=20;
+  let int=setInterval(()=>{
+    t--;
+    el("miniTimer").textContent=t;
+    if(t<=0){
+      clearInterval(int);
+      score+=miniScore*clickValue;
+      el("miniGame").style.display="none";
+      miniCooldown=180;
+      miniActive=false;
+    }
+  },1000);
+};
+
+el("miniClick").onclick=()=>miniScore++;
+
+let playing=false;
+el("musicBtn").onclick=()=>{
+  let m=el("bgMusic");
+  if(playing){ m.pause(); } else { m.play(); }
+  playing=!playing;
+};
+
+function save(){
+  localStorage.setItem("save",JSON.stringify({score,gold,clickValue,autoClick,rebirthCount,upgrades,rebirthUpgrades,lastTime}));
+}
+
+function load(){
+  let d=JSON.parse(localStorage.getItem("save"));
+  if(d){ Object.assign(window,d); }
+}
+
+setInterval(save,5000);
+load();
+
+el("resetBtn").onclick=()=>{
+  if(confirm("Reset?")){
+    localStorage.removeItem("save");
+    location.reload();
+  }
+};
+
+function checkWin(){
+  if(rebirthCount>=10 && gold>=1000){
+    el("end").style.display="block";
+  }
+}
+
+function update(){
+  el("powerBar").style.width = power + "%";
+  scoreEl.textContent=Math.floor(score);
+  goldEl.textContent=gold;
+  bpsEl.textContent=autoClick;
+  bpcEl.textContent=clickValue * multiplier;
+  renderUpgrades();
+  renderRebirth();
+  updateMonkeys();
+  updateBigMonkey();
+  updateBg();
+  checkWin();
+  save();
+}
+
+update();
+</script>
+</body>
+</html>
